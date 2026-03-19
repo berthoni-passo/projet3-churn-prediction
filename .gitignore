@@ -1,0 +1,24 @@
+# Environnement Virtuel Python
+venv/
+env/
+.env
+
+# Fichiers de cache Python
+__pycache__/
+*.pyc
+
+# Données (On gère les données locales, on ne pousse pas les gros CSV sur GitHub)
+data/raw/*.csv
+data/processed/*.csv
+data/processed/*.parquet
+
+# Fichiers d'environnement (si tu as des secrets)
+.env
+secret.toml
+
+# MacOS (si tu travailles avec d'autres)
+.DS_Store
+
+# Fichiers Jupyter / IDE
+.ipynb_checkpoints/
+.vscode/

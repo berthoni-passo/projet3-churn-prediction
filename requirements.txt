@@ -1,0 +1,18 @@
+# --- Data Science ---
+pandas
+numpy
+scikit-learn
+xgboost
+
+# --- API (FastAPI) ---
+fastapi
+uvicorn
+pydantic
+
+# --- Dashboard (Streamlit) ---
+streamlit
+plotly
+
+# --- Utilitaires ---
+python-dotenv
+requests
