@@ -1,14 +1,31 @@
 import streamlit as st
-import requests
+import pandas as pd
 import plotly.graph_objects as go
+import os
+import pickle
 
-# --- CONFIGURATION DE LA PAGE ---
-st.set_page_config(
-    page_title="Portail de Rétention Client | MLOps",
-    page_icon="🎯",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+# --- FONCTION DE CHARGEMENT DES MODÈLES (Cachée pour la performance) ---
+@st.cache_resource
+def load_ml_components():
+    try:
+        with open("models/churn_model.pkl", "rb") as f:
+            model = pickle.load(f)
+        with open("models/preprocessor.pkl", "rb") as f:
+            preprocessor = pickle.load(f)
+        return model, preprocessor
+    except Exception as e:
+        st.error(f"Fichiers modèles introuvables. Lancez d'abord l'entraînement. Erreur: {e}")
+        return None, None
+
+model, preprocessor = load_ml_components()
+
+# Vérification du fichier image pour l'onglet
+if os.path.exists("dashboards/logo.png.png"):
+    page_icon_config = "dashboards/logo.png.png"
+elif os.path.exists("dashboards/logo.png"):
+    page_icon_config = "dashboards/logo.png"
+else:
+    page_icon_config = "🎯"
 
 # --- CSS PERSONNALISÉ POUR UN LOOK PRO ---
 st.markdown("""
@@ -29,14 +46,24 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# L'URL de notre API locale (tu le changeras par l'IP de ton EC2 plus tard)
-API_URL = "http://localhost:8000/api/v1/predict"
-
 # --- TITRE ET DESCRIPTION ---
-st.title("🎯 Portail Intelligence Artificielle - Rétention Client")
+col_logo, col_title = st.columns([1, 10])
+
+with col_logo:
+    # Affiche le logo s'il existe
+    if os.path.exists("dashboards/logo.png.png"):
+        st.image("dashboards/logo.png.png", width=70)
+    else:
+        st.markdown("<h1 style='text-align: center'>🎯</h1>", unsafe_allow_html=True)
+
+with col_title:
+    st.title("Portail Intelligence Artificielle - Rétention Client")
+
 st.markdown("""
-Bienvenue sur l'outil de **prédiction de désabonnement (Churn)**. 
-Modifiez les caractéristiques du client à gauche pour évaluer **en temps réel** son risque de départ via notre modèle XGBoost.
+Bienvenue sur l'outil d'Intelligence Artificielle dédié au **secteur des Télécommunications**. 
+Cet outil permet d'anticiper le **risque de désabonnement (Churn)** d'un abonné (forfaits mobile, internet, TV). 
+
+Modifiez les services et le profil du client dans le menu de gauche pour évaluer **en temps réel** la probabilité qu'il quitte l'opérateur, grâce à notre modèle de Machine Learning (*XGBoost*).
 """)
 st.divider()
 
@@ -110,32 +137,53 @@ with col1:
     analyze_btn = st.button("🚀 Analyser ce profil client", type="primary", use_container_width=True)
     
     if analyze_btn:
-        with st.spinner("Analyse XGBoost en cours via l'API..."):
-            try:
-                # Appel POST à l'API FastAPI
-                response = requests.post(API_URL, json=customer_data)
-                
-                if response.status_code == 200:
-                    result = response.json()
-                    prob = result["churn_probability"]
-                    risk_level = result["risk_level"]
-                    msg = result["message"]
+        if model is None:
+            st.error("Modèle non chargé, impossible de faire la prédiction.")
+        else:
+            with st.spinner("Analyse XGBoost en cours..."):
+                try:
+                    # 1. Convertir en DataFrame
+                    df = pd.DataFrame([customer_data])
                     
-                    # Déterminer la couleur et le style selon le risque
-                    if risk_level == "Élevé":
-                        color = "#ff4b4b"
-                        css_class = "risk-high"
-                        st.error(msg)
-                    elif risk_level == "Moyen":
+                    # 2. Refaire exactement le Feature Engineering
+                    df["ChargesPerMonth"] = df["TotalCharges"] / df["tenure"].replace(0, 1)
+                    df["TenureGroup"] = pd.cut(
+                        df["tenure"], bins=[0, 12, 24, 48, float("inf")],
+                        labels=[0, 1, 2, 3], include_lowest=True
+                    ).astype(int)
+                    
+                    # Ordre strict des colonnes pour le StandardScaler/OneHot
+                    cat_cols = [
+                        "gender", "Partner", "Dependents", "PhoneService", "MultipleLines",
+                        "InternetService", "OnlineSecurity", "OnlineBackup", "DeviceProtection",
+                        "TechSupport", "StreamingTV", "StreamingMovies", "Contract",
+                        "PaperlessBilling", "PaymentMethod"
+                    ]
+                    num_cols = ["SeniorCitizen", "tenure", "MonthlyCharges", "TotalCharges", "ChargesPerMonth", "TenureGroup"]
+                    df = df[cat_cols + num_cols]
+                    
+                    # 3. Prédiction
+                    X_transformed = preprocessor.transform(df)
+                    prob = float(model.predict_proba(X_transformed)[0][1])
+                    
+                    # 4. Règles métier
+                    if prob < 0.30:
+                        risk_level = "Faible"
+                        color = "#21c354"
+                        msg = f"Ce client a peu de risque de partir ({prob:.0%} de probabilité)."
+                        st.success(msg)
+                    elif prob < 0.60:
+                        risk_level = "Moyen"
                         color = "#ffa421"
-                        css_class = "risk-medium"
+                        msg = f"Ce client présente un risque modéré de churn ({prob:.0%} de probabilité). Un suivi est conseillé."
                         st.warning(msg)
                     else:
-                        color = "#21c354"
-                        css_class = "risk-low"
-                        st.success(msg)
+                        risk_level = "Élevé"
+                        color = "#ff4b4b"
+                        msg = f"⚠️ Ce client est à très haut risque de churn ({prob:.0%} de probabilité) ! Une action de rétention est recommandée."
+                        st.error(msg)
                     
-                    # Jauge Plotly (Gauge Chart) pour impressionner le recruteur
+                    # Jauge Plotly (Gauge Chart)
                     fig = go.Figure(go.Indicator(
                         mode = "gauge+number",
                         value = prob * 100,
@@ -156,11 +204,8 @@ with col1:
                     fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", font={'color': "white"})
                     st.plotly_chart(fig, use_container_width=True)
                     
-                else:
-                    st.error(f"Erreur de l'API ({response.status_code}): {response.text}")
-                    
-            except requests.exceptions.ConnectionError:
-                st.error("🚨 Impossible de contacter l'API. Assurez-vous que FastAPI (uvicorn) est bien lancé sur le port 8000.")
+                except Exception as e:
+                    st.error(f"Une erreur est survenue lors de l'analyse : {e}")
 
 with col2:
     st.subheader("Informations Business")

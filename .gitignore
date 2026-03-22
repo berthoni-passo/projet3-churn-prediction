@@ -7,7 +7,7 @@ env/
 __pycache__/
 *.pyc
 
-# Données (On gère les données locales, on ne pousse pas les gros CSV sur GitHub)
+# Données (On traite les données en local, on ne pousse pas les gros CSV sur GitHub)
 data/raw/*.csv
 data/processed/*.csv
 data/processed/*.parquet
